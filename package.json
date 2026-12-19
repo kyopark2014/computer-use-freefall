@@ -1,0 +1,19 @@
+{
+  "name": "computer-use-freefall",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A terminal, text-driven take on Freefall: line-per-command planner streamed from Amazon Bedrock, #N accessibility targets, instant commands and a confirmation gate.",
+  "license": "MIT",
+  "engines": { "node": ">=24" },
+  "os": ["darwin"],
+  "bin": { "computer-use": "bin/computer-use.js" },
+  "scripts": {
+    "start": "node bin/computer-use.js",
+    "doctor": "node bin/computer-use.js --doctor",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1193.0",
+    "koffi": "^3.5.1"
+  }
+}
