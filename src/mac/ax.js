@@ -173,10 +173,23 @@ function listElements(bounds, pidOverride) {
   walk(win || root, 0);
   return out;
 }
+// Frame (points) of the front app's focused window, or null.
+function frontWindowFrame(pid = frontPid()) {
+  if (!pid || !permissions().accessibility) return null;
+  const root = g.app(pid);
+  g.timeout(root, 0.25);
+  try {
+    const win = read(root, "AXFocusedWindow") || read(root, "AXMainWindow");
+    if (!win) return null;
+    try { return frame(win); } finally { g.release(win); }
+  } finally {
+    g.release(root);
+  }
+}
 // Is this still the control that was listed? Called right before acting.
 function recheck(item) {
   const d = describe(item.element);
   return d.role === item.role && d.label === item.label;
 }
 const nativePress = (item) => pressable({ role: "AXButton", element: item.element }) && press(item);
-module.exports = { controlAt, pressable, press, free, frontApp, frontPid, listElements, releaseList, recheck, nativePress };
+module.exports = { controlAt, pressable, press, free, frontApp, frontPid, listElements, releaseList, recheck, nativePress, frontWindowFrame };

@@ -53,3 +53,23 @@ test("blocks repeats, passwords and the host terminal", () => {
   assert.throws(() => new Guard().precheck(parse('type #1 "x"'), { secure: true }, "Safari"), /password/);
   assert.throws(() => new Guard({ hostApp: "Terminal" }).precheck(parse('type "x"'), null, "Terminal"), /terminal/);
 });
+
+test("window crop: region, padding and pixel rectangle", () => {
+  const { regionOf, cropRect } = require("../src/mac/screen");
+  const d = { x: 0, y: 0, w: 1440, h: 900 };
+  assert.deepStrictEqual(regionOf({ x: 100, y: 100, w: 800, h: 600 }, d), { x: 76, y: 76, w: 848, h: 648 });
+  assert.deepStrictEqual(regionOf({ x: -50, y: -10, w: 400, h: 300 }, d), { x: 0, y: 0, w: 374, h: 314 }); // clamped to the display
+  assert.strictEqual(regionOf({ x: 0, y: 0, w: 50, h: 40 }, d), null); // too small: use the whole display
+  assert.strictEqual(regionOf(null, d), null);
+  assert.deepStrictEqual(cropRect({ x: 100, y: 50, w: 400, h: 300 }, d, 2880, 1800), { x: 200, y: 100, w: 800, h: 600 }); // retina x2
+});
+
+test("a position command after the screen changed is skipped; typing is not", async () => {
+  const { Executor } = require("../src/executor");
+  const e = new Executor({ guard: new Guard({ mode: "auto" }), approve: async () => true, log: () => {}, screen: { snapshot: () => ({ thumb: null }), changed: () => false } });
+  e.view = { display: { x: 0, y: 0, w: 100, h: 100 }, area: { x: 0, y: 0, w: 100, h: 100 }, shot: { w: 100, h: 100 }, elements: [] };
+  e.stale = true;
+  const r = await e.runCommand(parse("click 10 10"), new AbortController().signal);
+  assert.strictEqual(r.stop, true);
+  assert.match(r.text, /out of date/);
+});

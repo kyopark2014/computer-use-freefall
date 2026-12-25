@@ -13,6 +13,7 @@ const Rect = ffi.struct("CUScreenRect", { x: "double", y: "double", w: "double",
 const f = {
   mainId: cg.func("uint32_t CGMainDisplayID()"),
   grab: cg.func("void *CGDisplayCreateImage(uint32_t)"),
+  crop: cg.func("void *CGImageCreateWithImageInRect(void *, CUScreenRect)"),
   width: cg.func("size_t CGImageGetWidth(void *)"),
   height: cg.func("size_t CGImageGetHeight(void *)"),
   space: cg.func("void *CGColorSpaceCreateDeviceRGB()"),
@@ -78,22 +79,46 @@ function gray(ctx) {
   return out;
 }
 
-// { image: JPEG Buffer (long side <= width), thumb: Buffer } of the main display.
-// `thumbOnly` skips the JPEG when only a change check is needed.
-function capture(width = 1280, { thumbOnly = false } = {}) {
+// The part of `display` (points) a window frame covers, padded so pop-up menus
+// that hang just outside the window still show. null when it is too small to
+// be a real window (then the whole display is used).
+function regionOf(frame, display, pad = 24) {
+  if (!frame) return null;
+  const x0 = Math.max(display.x, frame.x - pad), y0 = Math.max(display.y, frame.y - pad);
+  const x1 = Math.min(display.x + display.w, frame.x + frame.w + pad);
+  const y1 = Math.min(display.y + display.h, frame.y + frame.h + pad);
+  if (x1 - x0 < 200 || y1 - y0 < 150) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+// `region` (points) as a pixel rectangle of an image of the whole `display`.
+function cropRect(region, display, imageW, imageH) {
+  const kx = imageW / display.w, ky = imageH / display.h;
+  const x = Math.max(0, Math.floor((region.x - display.x) * kx)), y = Math.max(0, Math.floor((region.y - display.y) * ky));
+  return { x, y, w: Math.min(imageW - x, Math.round(region.w * kx)), h: Math.min(imageH - y, Math.round(region.h * ky)) };
+}
+
+// { image: JPEG Buffer (long side <= width), thumb: Buffer, w, h } of the main
+// display, or of `region` (points) inside it when given with `display`.
+// `thumbOnly` skips the JPEG when only a change check is needed. The thumbnail
+// always covers the whole display so a menu outside the window still counts.
+function capture(width = 1280, { thumbOnly = false, region = null, display = null } = {}) {
   const shot = f.grab(f.mainId());
   if (!shot) throw Error("Couldn’t capture the screen. Check Screen Recording permission.");
   const cleanup = [shot];
   try {
-    const sw = f.width(shot), sh = f.height(shot);
-    const long = Math.max(sw, sh);
-    const k = Math.min(1, width / long);
     const small = scaled(shot, THUMB.w, THUMB.h);
     cleanup.push(small);
     const thumb = gray(small);
     if (thumbOnly) return { image: null, thumb, w: 0, h: 0 };
+    let source = shot, sw = f.width(shot), sh = f.height(shot);
+    if (region && display) {
+      const r = cropRect(region, display, sw, sh);
+      const part = r.w > 0 && r.h > 0 ? f.crop(shot, r) : null;
+      if (part) { cleanup.push(part); source = part; sw = r.w; sh = r.h; }
+    }
+    const k = Math.min(1, width / Math.max(sw, sh));
     const w = Math.round(sw * k), h = Math.round(sh * k);
-    const big = scaled(shot, w, h);
+    const big = scaled(source, w, h);
     cleanup.push(big);
     const picture = f.snapshot(big);
     cleanup.push(picture);
@@ -111,4 +136,4 @@ function difference(a, b) {
   return changed / a.length;
 }
 const CHANGED = 0.004;
-module.exports = { capture, difference, CHANGED, THUMB };
+module.exports = { capture, difference, regionOf, cropRect, CHANGED, THUMB };

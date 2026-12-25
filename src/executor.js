@@ -29,7 +29,7 @@ class Executor {
     this.last = q.cursor();
   }
   toPoint(x, y) {
-    const { display: d, shot: s } = this.view;
+    const { area: d, shot: s } = this.view; // the region the screenshot shows, in points
     return { x: d.x + (x / s.w) * d.w, y: d.y + (y / s.h) * d.h };
   }
   checkTakeover(signal) {
@@ -49,6 +49,10 @@ class Executor {
   async runCommand(c, signal) {
     this.checkTakeover(signal);
     if (c.cmd === "note") { this.log(`  ✎ ${c.text}`); return { text: "" }; }
+    // After the screen changed, a position from the old screenshot points at
+    // something else. Keys and typing still run; positions wait for a new picture.
+    if (this.stale && c.x != null && ["click", "double", "drag", "move"].includes(c.cmd))
+      return { stop: true, text: `\`${show(c)}\` skipped: the screen changed earlier in this reply, so this position is out of date. Use the new screenshot.` };
     let point = c.x != null ? this.toPoint(c.x, c.y) : null;
     let item = null; // a listed #N element
     let hit = null; // AX control under a pixel click (read-only)
@@ -141,17 +145,17 @@ class Executor {
   // Wait for the screen to react (40 ms samples, must hold still for two).
   async settle(c, before) {
     if (!mutates(c)) return { text: "" };
-    const limit = (c.cmd === "open" ? 900 : 350) + 500;
+    const limit = c.cmd === "open" ? cfg.settleOpenMs : cfg.settleMs;
     const started = performance.now();
     let changed = !before, latest = before, steady = 0;
     while (before && performance.now() - started < limit) {
-      await sleep(40);
+      await sleep(cfg.settlePollMs);
       const now = this.screen.snapshot().thumb;
       if (this.screen.changed(before, now)) {
         steady = changed && latest !== before && !this.screen.changed(latest, now) ? steady + 1 : 0;
         changed = true;
         latest = now;
-        if (steady >= 2) break;
+        if (steady >= cfg.settleSteady) break;
       }
     }
     this.guard.after(c, changed);

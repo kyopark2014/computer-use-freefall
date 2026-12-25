@@ -23,18 +23,24 @@ class Agent {
   }
   // Screenshot + element list, remembered for coordinate mapping.
   observe() {
-    const shot = screen.capture(cfg.shotWidth);
     const display = q.display();
-    const elements = ax.listElements(display);
-    this.executor.setView({ display, shot: { w: shot.w, h: shot.h }, elements });
-    const list = elements.length
-      ? elements.map((e) => `#${e.n} ${e.role.replace(/^AX/, "")}${e.label ? ` "${e.label.slice(0, 50)}"` : ""}${e.secure ? " (password)" : ""} @${Math.round(((e.frame.x + e.frame.w / 2 - display.x) / display.w) * shot.w)},${Math.round(((e.frame.y + e.frame.h / 2 - display.y) / display.h) * shot.h)}`).join("\n")
-      : "(no accessibility elements listed; use pixel coordinates)";
     const app = ax.frontApp();
+    const pid = ax.frontPid();
+    // Only the front app's window is sent, unless that is this terminal (the
+    // first look should show everything) or the window frame is unknown.
+    const region = cfg.windowOnly && app && app !== this.guard.hostApp ? screen.regionOf(ax.frontWindowFrame(pid), display) : null;
+    const area = region || display;
+    const shot = screen.capture(cfg.shotWidth, { region, display });
+    const elements = ax.listElements(display, pid);
+    this.executor.setView({ display, area, shot: { w: shot.w, h: shot.h }, elements });
+    const list = elements.length
+      ? elements.map((e) => `#${e.n} ${e.role.replace(/^AX/, "")}${e.label ? ` "${e.label.slice(0, 50)}"` : ""}${e.secure ? " (password)" : ""} @${Math.round(((e.frame.x + e.frame.w / 2 - area.x) / area.w) * shot.w)},${Math.round(((e.frame.y + e.frame.h / 2 - area.y) / area.h) * shot.h)}`).join("\n")
+      : "(no accessibility elements listed; use pixel coordinates)";
     const web = /\b(chrome|edge|brave|arc|vivaldi|opera)\b/i.test(app)
       ? "\nNOTE: this browser does NOT expose web page content in the list. #N are only tabs and toolbar. Click anything inside the page by pixel coordinates from the screenshot."
       : "";
-    return { shot, text: `Screenshot ${shot.w}x${shot.h}px. Front app: ${app || "unknown"}.${web}\nElements:\n${list}` };
+    const scope = region ? "the front window only" : "the main display";
+    return { shot, text: `Screenshot ${shot.w}x${shot.h}px (${scope}). Front app: ${app || "unknown"}.${web}\nElements:\n${list}` };
   }
   async runLines(lines, signal) {
     const notes = [];
